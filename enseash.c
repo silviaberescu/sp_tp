@@ -7,20 +7,33 @@
 
 #define BUFFER_SIZE 128
 #define CMD_NOT_FOUND_CODE 127
+#define MS_PER_SEC 1000L
+#define NS_PER_MS 1000000L
 
 #define WELCOME_MSG "Welcome to the ENSEA Shell.\nTo exit, type 'exit'.\n"
 #define INITIAL_PROMPT "enseash % "
-#define EXIT_PROMPT_FMT "enseash [exit:%d] %% "
-#define SIGN_PROMPT_FMT "enseash [sign:%d] %% "
+#define EXIT_PROMPT_FMT "enseash [exit:%d|%ldms] %% "
+#define SIGN_PROMPT_FMT "enseash [sign:%d|%ldms] %% "
 #define FORK_ERROR_MSG "Error: fork failed.\n"
 #define CMD_NOT_FOUND_MSG "Command does not exist.\n"
 #define EXIT_CMD "exit"
 #define BYE_MSG "Bye bye...\n"
 
-// runs the command in a child process
+// calculates elapsed time in milliseconds between start and end
+long compute_elapsed_ms(struct timespec start, struct timespec end) {
+  long seconds = end.tv_sec - start.tv_sec;
+  long nanoseconds = end.tv_nsec - start.tv_nsec;
+  return (seconds * MS_PER_SEC) + (nanoseconds / NS_PER_MS);
+}
+
+// runs the command in a child process and updates the prompt with status and
+// time
 void execute_command(char* command, char* prompt) {
-  pid_t pid = fork();
+  struct timespec start_time, end_time;
   int status;
+
+  clock_gettime(CLOCK_MONOTONIC, &start_time);
+  pid_t pid = fork();
 
   switch (pid) {
     // fork didn't work
@@ -37,6 +50,8 @@ void execute_command(char* command, char* prompt) {
 
     default:
       wait(&status);
+      clock_gettime(CLOCK_MONOTONIC, &end_time);
+      long elapsed_ms = compute_elapsed_ms(start_time, end_time);
 
       // update prompt based on how the child terminated
       if (WIFEXITED(status)) {
@@ -44,10 +59,11 @@ void execute_command(char* command, char* prompt) {
         if (exit_code == CMD_NOT_FOUND_CODE) {
           strncpy(prompt, INITIAL_PROMPT, BUFFER_SIZE);
         } else {
-          snprintf(prompt, BUFFER_SIZE, EXIT_PROMPT_FMT, exit_code);
+          snprintf(prompt, BUFFER_SIZE, EXIT_PROMPT_FMT, exit_code, elapsed_ms);
         }
       } else if (WIFSIGNALED(status)) {
-        snprintf(prompt, BUFFER_SIZE, SIGN_PROMPT_FMT, WTERMSIG(status));
+        snprintf(prompt, BUFFER_SIZE, SIGN_PROMPT_FMT, WTERMSIG(status),
+                 elapsed_ms);
       }
       break;
   }
