@@ -7,13 +7,15 @@
 #define BUFFER_SIZE 128
 
 #define WELCOME_MSG "Welcome to the ENSEA Shell.\nTo exit, type 'exit'.\n"
-#define PROMPT "enseash % "
+#define INITIAL_PROMPT "enseash % "
+#define EXIT_PROMPT_FMT "enseash [exit:%d] %% "
+#define SIGN_PROMPT_FMT "enseash [sign:%d] %% "
 #define FORK_ERROR_MSG "Error: fork failed.\n"
 #define EXIT_CMD "exit"
 #define BYE_MSG "Bye bye...\n"
 
 // runs the command in a child process
-void execute_command(char* command) {
+void execute_command(char* command, char* prompt) {
     pid_t pid = fork();
     int status;
 
@@ -21,7 +23,7 @@ void execute_command(char* command) {
         // fork didn't work
         case -1:
             write(STDERR_FILENO, FORK_ERROR_MSG, sizeof(FORK_ERROR_MSG) - 1);
-        break;
+            break;
 
         // inside the child
         case 0:
@@ -31,30 +33,27 @@ void execute_command(char* command) {
             exit(EXIT_FAILURE);
 
         default:
-            pid = wait(&status);
-            char message[BUFFER_SIZE];
+            wait(&status);
 
-            // the child ended with failure
-            if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
-                snprintf(message, BUFFER_SIZE, "code exit: %d\n", WEXITSTATUS(status));
-                write(STDOUT_FILENO, message, strnlen(message, BUFFER_SIZE));
-            // child terminated because of a signal
+            // update prompt based on how the child terminated
+            if (WIFEXITED(status)) {
+                snprintf(prompt, BUFFER_SIZE, EXIT_PROMPT_FMT, WEXITSTATUS(status));
             } else if (WIFSIGNALED(status)) {
-                snprintf(message, BUFFER_SIZE, "signal exit: %d\n", WTERMSIG(status));
-                write(STDOUT_FILENO, message, strnlen(message, BUFFER_SIZE));
+                snprintf(prompt, BUFFER_SIZE, SIGN_PROMPT_FMT, WTERMSIG(status));
             }
-        break;
+            break;
     }
 }
 
 int main(void) {
     char command[BUFFER_SIZE];
+    char prompt[BUFFER_SIZE] = INITIAL_PROMPT;
     ssize_t bytes_read;
 
     write(STDOUT_FILENO, WELCOME_MSG, sizeof(WELCOME_MSG) - 1);
 
     while (1) {
-        write(STDOUT_FILENO, PROMPT, sizeof(PROMPT) - 1);
+        write(STDOUT_FILENO, prompt, strnlen(prompt, BUFFER_SIZE));
         bytes_read = read(STDIN_FILENO, command, BUFFER_SIZE - 1);
 
         // Ctrl+D or read error
@@ -69,8 +68,8 @@ int main(void) {
 
         // Remove trailing newline, spaces, and tabs
         while (bytes_read > 0 && (command[bytes_read - 1] == '\n' ||
-                                command[bytes_read - 1] == ' ' ||
-                                command[bytes_read - 1] == '\t')) {
+                                  command[bytes_read - 1] == ' ' ||
+                                  command[bytes_read - 1] == '\t')) {
             command[bytes_read - 1] = '\0';
             bytes_read--;
         }
@@ -85,7 +84,8 @@ int main(void) {
             write(STDOUT_FILENO, BYE_MSG, sizeof(BYE_MSG) - 1);
             break;
         }
-        execute_command(command);
+
+        execute_command(command, prompt);
     }
 
     return 0;
