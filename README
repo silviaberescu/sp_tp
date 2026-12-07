@@ -1,0 +1,30 @@
+# Micro-Shell
+
+## Overview
+
+The goal of this lab is to build `enseash`, a C shell capable of executing external commands while displaying their exit status (or termination signal) and execution duration directly in the prompt. The implementation relies only on low-level system calls without using `printf` or `system`. All strings are handled using bounded `strn...` functions, and named constants are used instead of magic numbers.
+
+## Implemented Features (Questions 1 to 5)
+
+### 1. Welcome Message and Initial Prompt
+When started, the shell writes a welcome message and the initial `enseash % ` prompt to `STDOUT_FILENO` using `write()`. It then enters a main `while (1)` loop that waits for user input from `STDIN_FILENO` via `read()`.
+
+### 2. REPL Loop and Simple Command Execution
+To run external programs without terminating the shell itself, `execute_command()` creates a child process using `fork()`. The child calls `execlp()` to replace its process image with the requested command, while the parent process pauses on `wait(&status)` until the child finishes. Before execution, we strip trailing newlines, spaces, and tabs, and empty lines from the input.
+
+### 3. Exiting the Shell (`exit` and `Ctrl+D`)
+The shell handles two clean exit conditions. If the user enters `exit`, the shell prints `Bye bye...` and breaks out of the main loop. If the user presses `Ctrl+D` (EOF), `read()` returns `0`, triggering a newline, the `Bye bye...` message, and a clean program exit.
+
+### 4. Displaying Exit Codes and Signals in the Prompt
+Once `wait(&status)` returns in the parent process, the termination status is tested using `<sys/wait.h>` macros. If the child exited normally (`WIFEXITED`), its return code (`WEXITSTATUS`) is formatted into the prompt as `enseash [exit:0] % `. If it was killed by a signal (`WIFSIGNALED`), the signal number (`WTERMSIG`) is displayed as `enseash [sign:9] % `. If `execlp()` fails because the command does not exist, the child prints an error message and exits with code `127`, allowing the parent to reset the prompt back to `enseash % `.
+
+### 5. Execution Time Measurement
+Execution duration is measured using `clock_gettime()` with `CLOCK_MONOTONIC` right before `fork()` and immediately after `wait(&status)`. A helper function (`compute_elapsed_ms`) converts the difference between the start and end `timespec` structures into milliseconds and formats the result directly into the prompt (`enseash [exit:0|10ms] % `).
+
+## Build and Run
+
+Compile the program with `-Wall -Wextra` using the provided `Makefile` and launch the shell:
+
+```bash
+make enseash
+./enseash
