@@ -5,12 +5,14 @@
 #include <unistd.h>
 
 #define BUFFER_SIZE 128
+#define CMD_NOT_FOUND_CODE 127
 
 #define WELCOME_MSG "Welcome to the ENSEA Shell.\nTo exit, type 'exit'.\n"
 #define INITIAL_PROMPT "enseash % "
 #define EXIT_PROMPT_FMT "enseash [exit:%d] %% "
 #define SIGN_PROMPT_FMT "enseash [sign:%d] %% "
 #define FORK_ERROR_MSG "Error: fork failed.\n"
+#define CMD_NOT_FOUND_MSG "Command does not exist.\n"
 #define EXIT_CMD "exit"
 #define BYE_MSG "Bye bye...\n"
 
@@ -27,17 +29,22 @@ void execute_command(char* command, char* prompt) {
 
         // inside the child
         case 0:
-            // runs the command
             execlp(command, command, (char*)NULL);
-            // the command failed
-            exit(EXIT_FAILURE);
+            // the command does not exist or failed to execute
+            write(STDERR_FILENO, CMD_NOT_FOUND_MSG, sizeof(CMD_NOT_FOUND_MSG) - 1);
+            exit(CMD_NOT_FOUND_CODE);
 
         default:
             wait(&status);
 
             // update prompt based on how the child terminated
             if (WIFEXITED(status)) {
-                snprintf(prompt, BUFFER_SIZE, EXIT_PROMPT_FMT, WEXITSTATUS(status));
+                int exit_code = WEXITSTATUS(status);
+                if (exit_code == CMD_NOT_FOUND_CODE) {
+                    strncpy(prompt, INITIAL_PROMPT, BUFFER_SIZE);
+                } else {
+                    snprintf(prompt, BUFFER_SIZE, EXIT_PROMPT_FMT, exit_code);
+                }
             } else if (WIFSIGNALED(status)) {
                 snprintf(prompt, BUFFER_SIZE, SIGN_PROMPT_FMT, WTERMSIG(status));
             }
