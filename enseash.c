@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #define BUFFER_SIZE 128
+#define MAX_ARGS 32
 #define CMD_NOT_FOUND_CODE 127
 #define MS_PER_SEC 1000L
 #define NS_PER_MS 1000000L
@@ -18,6 +19,7 @@
 #define CMD_NOT_FOUND_MSG "Command does not exist.\n"
 #define EXIT_CMD "exit"
 #define BYE_MSG "Bye bye...\n"
+#define DELIMITERS " \t"
 
 // calculates elapsed time in milliseconds between start and end
 long compute_elapsed_ms(struct timespec start, struct timespec end) {
@@ -26,11 +28,28 @@ long compute_elapsed_ms(struct timespec start, struct timespec end) {
   return (seconds * MS_PER_SEC) + (nanoseconds / NS_PER_MS);
 }
 
-// runs the command in a child process and updates the prompt with status and
-// time
+// splits the command string into an array of arguments
+void parse_arguments(char* command, char* args[]) {
+  int i = 0;
+  char* token = strtok(command, DELIMITERS);
+
+  while (token != NULL && i < MAX_ARGS - 1) {
+    args[i++] = token;
+    token = strtok(NULL, DELIMITERS);
+  }
+  args[i] = NULL;
+}
+
+// runs the command in a child process and updates the prompt with status and time
 void execute_command(char* command, char* prompt) {
   struct timespec start_time, end_time;
+  char* args[MAX_ARGS];
   int status;
+
+  parse_arguments(command, args);
+  if (args[0] == NULL) {
+    return;
+  }
 
   clock_gettime(CLOCK_MONOTONIC, &start_time);
   pid_t pid = fork();
@@ -43,7 +62,7 @@ void execute_command(char* command, char* prompt) {
 
     // inside the child
     case 0:
-      execlp(command, command, (char*)NULL);
+      execvp(args[0], args);
       // the command does not exist or failed to execute
       write(STDERR_FILENO, CMD_NOT_FOUND_MSG, sizeof(CMD_NOT_FOUND_MSG) - 1);
       exit(CMD_NOT_FOUND_CODE);
