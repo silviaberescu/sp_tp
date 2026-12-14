@@ -4,7 +4,7 @@
 
 The goal of this lab is to build `enseash`, a C shell capable of executing external commands while displaying their exit status (or termination signal) and execution duration directly in the prompt. The implementation relies only on low-level system calls without using `printf` or `system`. All strings are handled using bounded `strn...` functions, and named constants are used instead of magic numbers.
 
-## Implemented Features (Questions 1 to 5)
+## Implemented Features (Questions 1 to 9)
 
 ### 1. Welcome Message and Initial Prompt
 When started, the shell writes a welcome message and the initial `enseash % ` prompt to `STDOUT_FILENO` using `write()`. It then enters a main `while (1)` loop that waits for user input from `STDIN_FILENO` via `read()`.
@@ -20,6 +20,18 @@ Once `wait(&status)` returns in the parent process, the termination status is te
 
 ### 5. Execution Time Measurement
 Execution duration is measured using `clock_gettime()` with `CLOCK_MONOTONIC` right before `fork()` and immediately after `wait(&status)`. A helper function (`compute_elapsed_ms`) converts the difference between the start and end `timespec` structures into milliseconds and formats the result directly into the prompt (`enseash [exit:0|10ms] % `).
+
+### 6. Execution of Commands with Arguments
+To support multi-argument commands (such as `ls -l` or `sleep 10`), `parse_arguments()` tokenizes the input string using `strtok()` on whitespace delimiters (`" \t"`) into a NULL-terminated `args[]` array. The child process calls `execvp(args[0], args)` instead of `execlp()` to pass the argument vector to the target program.
+
+### 7. Input and Output Redirection (`<` and `>`)
+During argument parsing, `<` and `>` tokens are detected along with the filename. Inside the child process before calling `execvp()`, `handle_redirection()` opens the specified file using `open()` (`O_RDONLY` for `<`, or `O_CREAT | O_TRUNC | O_WRONLY` with `0644` permissions for `>`) and redirects `STDIN_FILENO` or `STDOUT_FILENO` via `dup2()`, closing the original file descriptor afterward.
+
+### 8. Pipe Communication (`|`)
+When `'|'` is detected in the command line, the input is split into left and right sub-commands and handled by `execute_piped_command()`. The parent creates a buffer via `pipe(pipefd)` and forks two child processes: the first redirects `STDOUT_FILENO` to `pipefd[1]`, and the second redirects `STDIN_FILENO` to `pipefd[0]`. Both pipe ends are closed in the parent before waiting for both children.
+
+### 9. Background Process Execution (`&`)
+Commands ending with `&` are tracked in a `bg_job_t` table storing each job's ID, PID, original command string, start timestamp, and active status. The shell strips `&` before `execvp()`, prints `[job_id] pid`, and returns immediately with the prompt `enseash [N&] % ` indicating the number of active background jobs. Before each prompt, `check_background_jobs()` polls finished children without blocking via `wait4(-1, &status, WNOHANG, &usage)`, prints `[job_id]+  Ended: <command>`, and updates the prompt with the exit status and elapsed execution time (while foreground commands wait specifically on their own PID via `wait4(pid, &status, 0, &usage)`).
 
 ## Build and Run
 
